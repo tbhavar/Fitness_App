@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import AnalyticsView from './components/AnalyticsView';
 import DailyDashboard from './components/dashboard/DailyDashboard';
+import IOSNotificationGuide from './components/IOSNotificationGuide';
 import LandingLogin from './components/LandingLogin';
 import ProfileGoalsForm from './components/ProfileGoalsForm';
 import SquadView from './components/SquadView';
@@ -62,6 +63,9 @@ function AppShell() {
     typeof window !== 'undefined' && 'Notification' in window
       ? Notification.permission
       : 'default'
+  );
+  const [iosGuideDismissed, setIosGuideDismissed] = useState(() =>
+    Boolean(localStorage.getItem('og_fitness_ios_guide_dismissed'))
   );
 
   useEffect(() => {
@@ -216,7 +220,15 @@ function AppShell() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {notificationStatus.state === 'ios_pwa_required' && !iosGuideDismissed && (
+          <IOSNotificationGuide
+            onDismiss={() => {
+              localStorage.setItem('og_fitness_ios_guide_dismissed', '1');
+              setIosGuideDismissed(true);
+            }}
+          />
+        )}
         {activeTab === 'daily' && (
           <DailyDashboard
             selectedDate={selectedDate}

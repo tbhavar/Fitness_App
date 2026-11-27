@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bell, CheckCircle2, Moon, Save, Sparkles, Target, User } from 'lucide-react';
 import HeightInput from './HeightInput';
+import IOSNotificationGuide from './IOSNotificationGuide';
 import { sendTestNotification } from '../utils/notifications';
 
 export default function ProfileGoalsForm({
@@ -296,6 +297,8 @@ export default function ProfileGoalsForm({
                   </button>
                 </div>
               </div>
+
+              {notificationStatus?.state === 'ios_pwa_required' && <IOSNotificationGuide />}
             </div>
 
             {errorMsg && (

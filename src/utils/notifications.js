@@ -2,6 +2,22 @@ import { getLocalDateKey, isWithinSleepWindow } from './dateTime';
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
+export function isIOSDevice() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isAppleMobile = /iPad|iPhone|iPod/.test(ua);
+  const isIPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  return isAppleMobile || isIPadOS;
+}
+
+export function isStandalonePWA() {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches
+  );
+}
+
 export function getPendingDailyCategories(todayLog) {
   const pending = [];
   if (!todayLog || !Array.isArray(todayLog.weightEntries) || todayLog.weightEntries.length === 0) {
@@ -27,10 +43,21 @@ export function getPendingDailyCategories(todayLog) {
 }
 
 export function getNotificationStatus({ permission, enabled, profile, todayLog, now = new Date() }) {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { state: 'unsupported', label: 'Unsupported', pending: getPendingDailyCategories(todayLog) };
-  }
   const pending = getPendingDailyCategories(todayLog);
+  const ios = isIOSDevice();
+  const standalone = isStandalonePWA();
+
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    if (ios && !standalone) {
+      return { state: 'ios_pwa_required', label: 'iOS: Add to Home Screen', pending };
+    }
+    return { state: 'unsupported', label: 'Unsupported', pending };
+  }
+
+  if (ios && !standalone) {
+    return { state: 'ios_pwa_required', label: 'iOS: Add to Home Screen', pending };
+  }
+
   if (permission !== 'granted' || !enabled) {
     return { state: 'permission_needed', label: 'Permission Needed', pending };
   }

@@ -9,6 +9,8 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
+import { calculateBMI } from '../utils/bmi';
+import { getLocalDateKey } from '../utils/dateTime';
 
 export function createEmptyDailyLog(dateKey) {
   return {
@@ -27,6 +29,8 @@ export function createEmptyDailyLog(dateKey) {
 export function useFirestoreData(uid) {
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(Boolean(uid));
+  const [squadProfiles, setSquadProfiles] = useState([]);
+  const [squadLoading, setSquadLoading] = useState(Boolean(uid));
   const [dailyLogsMap, setDailyLogsMap] = useState({});
   const [logsLoading, setLogsLoading] = useState(Boolean(uid));
   const [photos, setPhotos] = useState([]);
@@ -36,6 +40,8 @@ export function useFirestoreData(uid) {
     if (!uid || !db) {
       setProfile(null);
       setProfileLoading(false);
+      setSquadProfiles([]);
+      setSquadLoading(false);
       setDailyLogsMap({});
       setLogsLoading(false);
       setPhotos([]);
@@ -44,6 +50,7 @@ export function useFirestoreData(uid) {
     }
 
     setProfileLoading(true);
+    setSquadLoading(true);
     setLogsLoading(true);
     setPhotosLoading(true);
 
@@ -57,6 +64,24 @@ export function useFirestoreData(uid) {
       (err) => {
         console.error('Profile snapshot error:', err);
         setProfileLoading(false);
+      }
+    );
+
+    const usersColRef = collection(db, 'users');
+    const unsubSquad = onSnapshot(
+      usersColRef,
+      (snap) => {
+        const list = [];
+        snap.forEach((d) => {
+          list.push({ uid: d.id, ...d.data() });
+        });
+        list.sort((a, b) => (b.updatedAtISO || '').localeCompare(a.updatedAtISO || ''));
+        setSquadProfiles(list);
+        setSquadLoading(false);
+      },
+      (err) => {
+        console.warn('Squad profiles snapshot error (check Firestore rules):', err.message);
+        setSquadLoading(false);
       }
     );
 
@@ -99,6 +124,7 @@ export function useFirestoreData(uid) {
 
     return () => {
       unsubProfile();
+      unsubSquad();
       unsubLogs();
       unsubPhotos();
     };
@@ -125,18 +151,45 @@ export function useFirestoreData(uid) {
       if (!uid || !db || !dateKey) return;
       const current = dailyLogsMap[dateKey] || createEmptyDailyLog(dateKey);
       const next = typeof updater === 'function' ? updater(current) : { ...current, ...updater };
+      const nowISO = new Date().toISOString();
       const logRef = doc(db, 'users', uid, 'dailyLogs', dateKey);
       await setDoc(
         logRef,
         {
           ...next,
           date: dateKey,
-          updatedAtISO: new Date().toISOString(),
+          updatedAtISO: nowISO,
         },
         { merge: true }
       );
+
+      // Sync lightweight summary stats onto users/{uid} so squad members see live progress
+      const todayKey = getLocalDateKey();
+      const entries = next.weightEntries || [];
+      const latestWeight = entries.length > 0 ? entries[entries.length - 1].weightKg : null;
+      const summaryPatch = {
+        lastActiveDate: dateKey,
+        updatedAtISO: nowISO,
+      };
+      if (latestWeight != null) {
+        summaryPatch.latestWeightKg = latestWeight;
+        summaryPatch.latestBmi = profile?.heightCm
+          ? calculateBMI(latestWeight, profile.heightCm)
+          : null;
+      }
+      if (dateKey === todayKey) {
+        summaryPatch.todaySummaryDate = todayKey;
+        summaryPatch.todaySteps = next.steps || 0;
+        summaryPatch.todayWaterMl = next.waterIntakeMl || 0;
+        summaryPatch.todayCalories = (next.meals || []).reduce(
+          (sum, m) => sum + (Number(m.calories) || 0),
+          0
+        );
+        summaryPatch.todayEnergyLevel = next.energyLevel ?? null;
+      }
+      await setDoc(doc(db, 'users', uid), summaryPatch, { merge: true });
     },
-    [uid, dailyLogsMap]
+    [uid, dailyLogsMap, profile?.heightCm]
   );
 
   const saveTransformationPhoto = useCallback(
@@ -205,6 +258,8 @@ export function useFirestoreData(uid) {
   return {
     profile,
     profileLoading,
+    squadProfiles,
+    squadLoading,
     dailyLogsMap,
     sortedDailyLogs,
     logsLoading,

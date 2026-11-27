@@ -9,11 +9,13 @@ import {
   Moon,
   Sun,
   User,
+  Users,
 } from 'lucide-react';
 import AnalyticsView from './components/AnalyticsView';
 import DailyDashboard from './components/dashboard/DailyDashboard';
 import LandingLogin from './components/LandingLogin';
 import ProfileGoalsForm from './components/ProfileGoalsForm';
+import SquadView from './components/SquadView';
 import TransformationVault from './components/TransformationVault';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { createEmptyDailyLog, useFirestoreData } from './hooks/useFirestoreData';
@@ -29,6 +31,7 @@ const TABS = [
   { id: 'daily', label: 'Daily Log', icon: ClipboardList },
   { id: 'photos', label: 'Transformation', icon: Camera },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'squad', label: 'Squad', icon: Users },
   { id: 'profile', label: 'Profile & Goals', icon: User },
 ];
 
@@ -37,6 +40,8 @@ function AppShell() {
   const {
     profile,
     profileLoading,
+    squadProfiles,
+    squadLoading,
     dailyLogsMap,
     sortedDailyLogs,
     photos,
@@ -235,6 +240,14 @@ function AppShell() {
 
         {activeTab === 'analytics' && (
           <AnalyticsView sortedDailyLogs={sortedDailyLogs} profile={profile} />
+        )}
+
+        {activeTab === 'squad' && (
+          <SquadView
+            currentUid={user.uid}
+            squadProfiles={squadProfiles}
+            squadLoading={squadLoading}
+          />
         )}
 
         {activeTab === 'profile' && (

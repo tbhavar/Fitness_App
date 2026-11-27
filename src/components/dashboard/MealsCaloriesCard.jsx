@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Flame, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Flame, Plus, Search, Sparkles, Trash2, Utensils, Wand2 } from 'lucide-react';
+import { estimateMealNutrition, lookupOpenFoodFacts } from '../../utils/calorieEstimator';
 import { formatTimeShort } from '../../utils/dateTime';
 
 const MEAL_SLOTS = ['Breakfast', 'Lunch', 'Evening Snacks', 'Dinner', 'Other'];
@@ -14,12 +15,23 @@ export default function MealsCaloriesCard({
   const [mealType, setMealType] = useState('Breakfast');
   const [dishName, setDishName] = useState('');
   const [portion, setPortion] = useState('');
-  const [calories, setCalories] = useState('');
+  const [manualCalories, setManualCalories] = useState('');
   const [proteinG, setProteinG] = useState('');
   const [carbsG, setCarbsG] = useState('');
   const [fatsG, setFatsG] = useState('');
   const [showMacros, setShowMacros] = useState(false);
+  const [offResults, setOffResults] = useState([]);
+  const [offLoading, setOffLoading] = useState(false);
+  const [offError, setOffError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const estimate = useMemo(
+    () => estimateMealNutrition(dishName, portion),
+    [dishName, portion]
+  );
+
+  const effectiveCalories =
+    manualCalories !== '' ? manualCalories : estimate ? String(estimate.calories) : '';
 
   const meals = log?.meals || [];
   const totalCalories = meals.reduce((sum, m) => sum + (Number(m.calories) || 0), 0);
@@ -29,7 +41,7 @@ export default function MealsCaloriesCard({
 
   const handleAddMeal = async (e) => {
     e.preventDefault();
-    if (!dishName.trim() || calories === '') return;
+    if (!dishName.trim() || effectiveCalories === '') return;
     setSaving(true);
     try {
       const entry = {
@@ -37,10 +49,20 @@ export default function MealsCaloriesCard({
         mealType,
         dishName: dishName.trim(),
         portion: portion.trim() || '1 serving',
-        calories: Number(calories) || 0,
-        proteinG: proteinG !== '' ? Number(proteinG) : null,
-        carbsG: carbsG !== '' ? Number(carbsG) : null,
-        fatsG: fatsG !== '' ? Number(fatsG) : null,
+        calories: Number(effectiveCalories) || 0,
+        proteinG:
+          proteinG !== ''
+            ? Number(proteinG)
+            : estimate?.proteinG ?? null,
+        carbsG:
+          carbsG !== ''
+            ? Number(carbsG)
+            : estimate?.carbsG ?? null,
+        fatsG:
+          fatsG !== ''
+            ? Number(fatsG)
+            : estimate?.fatsG ?? null,
+        estimated: manualCalories === '' && Boolean(estimate),
         loggedAtISO: new Date().toISOString(),
       };
       await onUpdateLog(dateKey, (curr) => ({
@@ -49,13 +71,41 @@ export default function MealsCaloriesCard({
       }));
       setDishName('');
       setPortion('');
-      setCalories('');
+      setManualCalories('');
       setProteinG('');
       setCarbsG('');
       setFatsG('');
+      setOffResults([]);
+      setOffError('');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleOpenFoodFactsSearch = async () => {
+    if (!dishName.trim()) return;
+    setOffLoading(true);
+    setOffError('');
+    try {
+      const results = await lookupOpenFoodFacts(dishName);
+      setOffResults(results);
+      if (results.length === 0) {
+        setOffError('No packaged food matches found. Enter calories manually below.');
+      }
+    } catch {
+      setOffError('Could not reach OpenFoodFacts. Enter calories manually.');
+    } finally {
+      setOffLoading(false);
+    }
+  };
+
+  const applyOpenFoodFactsItem = (item) => {
+    setManualCalories(String(item.caloriesPer100g));
+    setProteinG(String(item.proteinPer100g));
+    setCarbsG(String(item.carbsPer100g));
+    setFatsG(String(item.fatsPer100g));
+    if (!portion) setPortion('100g');
+    setOffResults([]);
   };
 
   const handleQuickAddFrequent = async (dish) => {
@@ -91,9 +141,9 @@ export default function MealsCaloriesCard({
             <Utensils className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-semibold text-base">Indian Dishes &amp; Calorie Intake</h3>
+            <h3 className="font-semibold text-base">Indian Dishes &amp; Auto Calorie Estimator</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Target: {targetCalories} kcal {totalProtein > 0 ? `• Protein: ${totalProtein}g` : ''}
+              Target: {targetCalories} kcal {totalProtein > 0 ? `• Protein: ${totalProtein.toFixed(1)}g` : ''}
             </p>
           </div>
         </div>
@@ -142,7 +192,7 @@ export default function MealsCaloriesCard({
         )}
       </div>
 
-      {/* Manual Meal Entry Form */}
+      {/* Dish Entry & Free Auto-Estimate Form */}
       <form onSubmit={handleAddMeal} className="space-y-3 pt-1">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
           <select
@@ -159,14 +209,14 @@ export default function MealsCaloriesCard({
           <input
             type="text"
             required
-            placeholder="e.g. 2 Phulkas + 1 Katori Dal Tadka / Poha / Paneer Bhurji"
+            placeholder="Type dish, e.g. 2 Phulkas + 1 Katori Dal Tadka / Poha / 2 Boiled Eggs"
             value={dishName}
             onChange={(e) => setDishName(e.target.value)}
             className="sm:col-span-5 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
           />
           <input
             type="text"
-            placeholder="Portion (e.g. 1 plate)"
+            placeholder="Portion (optional)"
             value={portion}
             onChange={(e) => setPortion(e.target.value)}
             className="sm:col-span-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -176,12 +226,73 @@ export default function MealsCaloriesCard({
             required
             min="0"
             max="5000"
-            placeholder="kcal *"
-            value={calories}
-            onChange={(e) => setCalories(e.target.value)}
+            placeholder={estimate ? `~${estimate.calories} kcal` : 'kcal *'}
+            value={effectiveCalories}
+            onChange={(e) => setManualCalories(e.target.value)}
             className="sm:col-span-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
           />
         </div>
+
+        {/* Live Estimation Preview Banner */}
+        {estimate && (
+          <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              <Wand2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span>
+                Auto-estimated: <strong>~{estimate.calories} kcal</strong> (P: {estimate.proteinG}g, C:{' '}
+                {estimate.carbsG}g, F: {estimate.fatsG}g)
+              </span>
+            </span>
+            {manualCalories !== '' && (
+              <button
+                type="button"
+                onClick={() => setManualCalories('')}
+                className="underline hover:text-emerald-400 cursor-pointer"
+              >
+                Use estimate
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Free OpenFoodFacts lookup when local estimator has no match */}
+        {dishName.trim().length >= 3 && !estimate && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+            <span className="text-slate-500 dark:text-slate-400">
+              No local match for &ldquo;{dishName}&rdquo;. Search free OpenFoodFacts or type kcal manually:
+            </span>
+            <button
+              type="button"
+              onClick={handleOpenFoodFactsSearch}
+              disabled={offLoading}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-500 hover:bg-orange-500/25 font-semibold transition cursor-pointer disabled:opacity-50"
+            >
+              <Search className="w-3 h-3" /> {offLoading ? 'Searching...' : 'Estimate via OpenFoodFacts'}
+            </button>
+          </div>
+        )}
+
+        {offError && <p className="text-xs text-amber-500">{offError}</p>}
+
+        {offResults.length > 0 && (
+          <div className="space-y-1 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <p className="text-[11px] font-semibold text-slate-400">
+              OpenFoodFacts matches (per 100g — click to apply):
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {offResults.map((item, idx) => (
+                <button
+                  key={`${item.name}_${idx}`}
+                  type="button"
+                  onClick={() => applyOpenFoodFactsItem(item)}
+                  className="text-xs px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-orange-500 transition cursor-pointer"
+                >
+                  {item.name} • {item.caloriesPer100g} kcal/100g
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -189,11 +300,11 @@ export default function MealsCaloriesCard({
             onClick={() => setShowMacros((v) => !v)}
             className="text-xs text-slate-500 dark:text-slate-400 hover:text-orange-400 transition cursor-pointer"
           >
-            {showMacros ? '− Hide optional macros' : '+ Add Protein / Carbs / Fats (g)'}
+            {showMacros ? '− Hide optional macros' : '+ Edit Protein / Carbs / Fats (g)'}
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || effectiveCalories === ''}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-4 h-4" /> Log Dish
@@ -206,7 +317,7 @@ export default function MealsCaloriesCard({
               type="number"
               min="0"
               step="0.5"
-              placeholder="Protein (g)"
+              placeholder={estimate ? `Protein (~${estimate.proteinG}g)` : 'Protein (g)'}
               value={proteinG}
               onChange={(e) => setProteinG(e.target.value)}
               className="px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -215,7 +326,7 @@ export default function MealsCaloriesCard({
               type="number"
               min="0"
               step="0.5"
-              placeholder="Carbs (g)"
+              placeholder={estimate ? `Carbs (~${estimate.carbsG}g)` : 'Carbs (g)'}
               value={carbsG}
               onChange={(e) => setCarbsG(e.target.value)}
               className="px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -224,7 +335,7 @@ export default function MealsCaloriesCard({
               type="number"
               min="0"
               step="0.5"
-              placeholder="Fats (g)"
+              placeholder={estimate ? `Fats (~${estimate.fatsG}g)` : 'Fats (g)'}
               value={fatsG}
               onChange={(e) => setFatsG(e.target.value)}
               className="px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -251,6 +362,7 @@ export default function MealsCaloriesCard({
                 </div>
                 <div className="text-[11px] text-slate-400 mt-0.5 flex gap-2">
                   <span>{formatTimeShort(m.loggedAtISO)}</span>
+                  {m.estimated && <span className="text-emerald-500">• Est.</span>}
                   {m.proteinG != null && <span>P: {m.proteinG}g</span>}
                   {m.carbsG != null && <span>C: {m.carbsG}g</span>}
                   {m.fatsG != null && <span>F: {m.fatsG}g</span>}

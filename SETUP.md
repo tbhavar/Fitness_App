@@ -25,7 +25,8 @@ Follow these steps to connect **OG Fitness App** to your own free Firebase proje
          allow write: if request.auth != null && request.auth.uid == userId;
 
          match /dailyLogs/{dateId} {
-           allow read, write: if request.auth != null && request.auth.uid == userId;
+           allow read: if request.auth != null;
+           allow write: if request.auth != null && request.auth.uid == userId;
          }
 
          match /transformationPhotos/{monthId} {
